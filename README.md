@@ -184,7 +184,7 @@ docker build -t csms-runtime:0.1.0 .
 docker run --rm -p 8080:8080 csms-runtime:0.1.0
 ```
 
-Runtime은 Go 1.26.5로 빌드하고 `github.com/seanlee0923/ocpp v0.2.0`을 고정
+Runtime은 Go 1.26.5로 빌드하고 `github.com/seanlee0923/ocpp v0.6.0`을 고정
 사용한다(로컬 `replace` 없음). non-root distroless multi-stage 이미지다.
 
 ### Kubernetes — Operator (권장)
