@@ -39,11 +39,12 @@ func newTrustedProxyResolver(cidrs []string) (*trustedProxyResolver, error) {
 }
 
 // resolve returns the address a HandshakeLimiter should key its rate limit
-// on: the leftmost X-Forwarded-For entry if remoteAddr is a trusted proxy,
-// otherwise remoteAddr unchanged. The leftmost entry is only meaningful
-// because we assume a single trusted hop directly in front of this process
-// (the documented Ingress topology) — with a longer, untrusted proxy chain
-// in between, a downstream hop could still forge earlier entries.
+// on. If remoteAddr is a trusted proxy, that is the rightmost X-Forwarded-For
+// entry that is not itself a trusted proxy; otherwise remoteAddr unchanged.
+//
+// Reading from the right matters: each proxy appends the address it saw, so
+// only those entries are reliable. Anything further left came from the client,
+// which can write what it likes there.
 func (r *trustedProxyResolver) resolve(remoteAddr string, header http.Header) string {
 	if len(r.trustedNets) == 0 {
 		return remoteAddr
@@ -56,15 +57,29 @@ func (r *trustedProxyResolver) resolve(remoteAddr string, header http.Header) st
 	if ip == nil || !r.isTrusted(ip) {
 		return remoteAddr
 	}
-	forwardedFor := header.Get("X-Forwarded-For")
+	// A proxy may add its entry as a further header line instead.
+	forwardedFor := strings.Join(header.Values("X-Forwarded-For"), ",")
 	if forwardedFor == "" {
 		return remoteAddr
 	}
-	clientAddr := strings.TrimSpace(strings.Split(forwardedFor, ",")[0])
-	if net.ParseIP(clientAddr) == nil {
-		return remoteAddr
+	entries := strings.Split(forwardedFor, ",")
+	client := remoteAddr
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := strings.TrimSpace(entries[i])
+		parsed := net.ParseIP(entry)
+		if parsed == nil {
+			break
+		}
+		if !r.isTrusted(parsed) {
+			return entry
+		}
+		// All entries trusted means the client is inside that range: it is
+		// the rightmost one, which the nearest proxy wrote.
+		if client == remoteAddr {
+			client = entry
+		}
 	}
-	return clientAddr
+	return client
 }
 
 func (r *trustedProxyResolver) isTrusted(ip net.IP) bool {
